@@ -114,9 +114,15 @@
   .step-dot.done   { background: #555; }
 
   .desc {
-    font-size: 11px; color: #777; text-align: center; max-width: 330px;
-    margin-top: 6px; line-height: 1.5; min-height: 32px;
+    font-size: 12px; color: #aaa; text-align: center; max-width: 340px;
+    margin-top: 8px; line-height: 1.5; min-height: 108px;
   }
+  .tk-tabs { display: flex; gap: 3px; margin-top: 10px; }
+  .tk-tab { background: transparent; color: #888; border: none; border-bottom: 2px solid #2a2a2a; cursor: pointer; padding: 5px 4px;
+    font-family: 'Barlow Condensed', sans-serif; font-size: 12px; font-weight: 700; letter-spacing: .3px; text-transform: uppercase; white-space: nowrap; }
+  .tk-tab:hover { color: #ccc; }
+  .tk-tab.active { color: #fff; border-bottom-color: #C61D23; }
+  #badge { display: none; }
 
   .controls { display: flex; gap: 8px; margin-top: 12px; align-items: center; }
   .btn {
@@ -177,6 +183,7 @@
 </div>
 
 <div class="step-indicators" id="stepDots"></div>
+<div class="tk-tabs" id="tkTabs"><button class="tk-tab" id="tk0" onclick="pickTalk(0)">Time &amp; Recovery</button><button class="tk-tab" id="tk1" onclick="pickTalk(1)">Objective</button><button class="tk-tab" id="tk2" onclick="pickTalk(2)">Organisation</button><button class="tk-tab" id="tk3" onclick="pickTalk(3)">Progressions</button></div>
 <div class="desc" id="desc"></div>
 
 <div class="controls">
@@ -1255,7 +1262,7 @@ let current=0, isAuto=false, timer=null;
 const now = ()=>performance.now()/1000;
 
 // ── Voiceover: the device reads each step aloud (Web Speech API). Auto waits for the line to finish,
-//    except on steps marked cue:true, which never hold the play up ──
+//    (games: see the session talk below) ──
 const VO = { on:false, ok:typeof speechSynthesis!=='undefined' && typeof SpeechSynthesisUtterance!=='undefined', voice:null, done:true, doneAt:0, endAt:0 };
 function pickVoice(){
   const vs = VO.ok ? speechSynthesis.getVoices() : [];
@@ -1265,10 +1272,9 @@ function pickVoice(){
 }
 if(VO.ok){ pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
 const VO_RATE = .86, VO_GAP = .55;
-// what is said: ph.say, else the step's description; the first step of a round also says the round
-function sayText(i){
-  const ph=PH[i], head = (i===0 || ph.restart) && ph.say==null && ph.status ? ph.status.replace(/\s*[·|]\s*/g, '. ')+'. ' : '';
-  return (head + (ph.say ?? ph.desc ?? '')).replace(/(\d)\s*v\s*(\d)/g, '$1 v $2').replace(/(\d)\s*\+\s*(\d)/g, '$1 plus $2')
+// tidies symbols and short forms for speech
+function sayText(s){
+  return s.replace(/(\d)\s*v\s*(\d)/g, '$1 v $2').replace(/(\d)\s*\+\s*(\d)/g, '$1 plus $2')
     .replace(/(\d)\s*[–-]\s*(\d)(?=\s*(?:yards?|yds?|m|metres|seconds|secs?|min|minutes|touch|touches|players|passes|times|reps)\b)/g, '$1 to $2')
     .replace(/\b1-2\b/g, 'one two').replace(/(\d)\s*[×x]\s*(\d)/g, '$1 by $2').replace(/\s*×\s*/g, ' by ')
     .replace(/\byds\b/g, 'yards').replace(/\byd\b/g, 'yard').replace(/(\d)\s*m\b/g, '$1 metres').replace(/\bGKs\b/g, 'keepers').replace(/\bGK\b/g, 'keeper')
@@ -1279,14 +1285,49 @@ function sayText(i){
     .replace(/\bDEF\b/g, 'defender').replace(/\bMID\b/g, 'midfielder').replace(/\b[A-Z]{3,}\b/g, w=>w.toLowerCase())
     .replace(/\s=\s/g, ' equals ').replace(/(\d)-(\d)/g, '$1 to $2');
 }
+/*@@TALK*/
+const TALK = [
+  { tab:'Time & Recovery', text:"Time and recovery depends on space, level of play and age. Recommendation in this example is four rounds of four minutes with two minutes recovery.",
+    say:"Three Team Transition. Time and recovery depends on space, level of play and age. Recommendation in this example is four rounds of four minutes with two minutes recovery." },
+  { tab:'Objective', text:"Develop physical and tactical fundamentals, game habits and IQ for connecting two phases." },
+  { tab:'Organisation', text:"45 × 35 to 65 × 55 yard field, depending on numbers. 3v3 to 6v6, with two teams on the field and one team outside as wall players. The team that scores stays on. The team that concedes moves outside to become the wall players. The wall team comes onto the field to either attack or defend. The coach chooses, and can alternate." },
+  { tab:'Progressions', text:"Limit the time to complete the attack. Set a minimum or maximum number of touches. Reduce or increase the size of the area. Every player must touch the ball." }
+];
+
+/*@@TALK-END*/
+/*@@TALK-UI*/
+// ── Session talk (games): the voice and the text under the picture are the same words, taken from the
+//    Games Library: time & recovery, objective, organisation, progressions. Auto plays the game at its
+//    normal speed underneath and repeats it until the talk is finished. With the voice off, the text moves
+//    on by itself at reading speed while Auto plays; the tabs jump to any part. TALK is set per game. ──
+const TK = { i:0, done:false, next:0 };
+const readTime = s=>s.split(/\s+/).length/2.6 + 1.8;                       // seconds a coach needs to read a part
+// room for the longest part, so the buttons don't move when the text changes
+function fitTalk(){
+  const el=document.getElementById('desc'), keep=el.textContent; let h=0; el.style.minHeight='0';
+  TALK.forEach(p=>{ el.textContent=p.text; h=Math.max(h, el.offsetHeight||0); }); el.textContent=keep; el.style.minHeight = h ? h+'px' : '';
+}
+function showTalk(){
+  if(!TK.fit){ TK.fit=true; fitTalk(); if(document.fonts && document.fonts.ready) document.fonts.ready.then(fitTalk); }
+  document.getElementById('desc').textContent = TALK[TK.i].text;
+  TALK.forEach((p,i)=>{ const b=document.getElementById('tk'+i); b.classList.toggle('active', i===TK.i); b.setAttribute('aria-pressed', i===TK.i); });
+}
+function startTalk(i){
+  hush(); TK.i=i; TK.done=false; TK.next=now()+readTime(TALK[i].text); showTalk();
+  if(VO.on && isAuto) speak(i);
+}
+function talkOn(){ if(TK.i<TALK.length-1) startTalk(TK.i+1); else TK.done=true; }
+function talkTick(){                                                       // called every frame
+  if(!isAuto || TK.done) return;
+  if(VO.on ? VO.done && now()-VO.doneAt>.7 || !VO.done && now()>VO.endAt : now()>=TK.next) talkOn();
+}
+function pickTalk(i){ startTalk(i); }                                      // a tab was pressed
 function speak(i){
-  if(!VO.on || !VO.ok) return;
-  const text = sayText(i);
-  if(!text || (PH[i].cue && talking())) return;              // a cue never cuts off the line before it
-  hush(); VO.on=true;
+  const text = sayText(TALK[i].say || (TALK[i].tab+'. '+TALK[i].text));
+  hush();
   const parts = (text.match(/[^.!?:]+[.!?:]*/g)||[]).map(s=>s.trim()).filter(Boolean);
   const run = {};  VO.run = run;
-  VO.done=false; VO.endAt = now() + text.split(/\s+/).length/(2.5*VO_RATE) + parts.length*VO_GAP + 2;
+  VO.done=false; VO.endAt = now() + text.split(/\s+/).length/(1.6*VO_RATE) + parts.length*(VO_GAP+.4) + 4;   // only if the device never reports the end
   const say = k=>{
     if(VO.run!==run) return;
     if(k>=parts.length){ VO.done=true; VO.doneAt=now(); return; }
@@ -1298,15 +1339,19 @@ function speak(i){
   };
   say(0);
 }
-function hush(){ if(VO.ok) speechSynthesis.cancel(); clearTimeout(VO.gapT); VO.run=null; VO.done=true; VO.u=null; }
-const talking = ()=>VO.on && ((!VO.done && now()<VO.endAt) || now()-VO.doneAt < .9);
-const voWait = ()=>talking() && !PH[current].cue;              // Auto waits for the line, never on a cue step
+function hush(){ if(VO.ok) speechSynthesis.cancel(); clearTimeout(VO.gapT); VO.run=null; VO.done=true; VO.doneAt=now(); VO.u=null; }
+// Voice on: the talk starts (with the game, if it isn't playing yet). Voice off: the text carries on by itself.
 function toggleVoice(){
   VO.on=!VO.on;
   const b=document.getElementById('voiceBtn');
   b.classList.toggle('on', VO.on); b.textContent = VO.on ? '🔊 Voiceover: On' : '🔈 Voiceover: Off';
-  if(VO.on) speak(current); else hush();
+  if(VO.on && !isAuto) toggleAuto();
+  else if(!TK.done) startTalk(TK.i);
+  else if(VO.on) startTalk(0);
+  else hush();
 }
+/*@@TALK-UI-END*/
+
 if(!VO.ok) document.getElementById('voiceRow').style.display='none';
 function retrigger(el, cls){ el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); }
 
@@ -1315,14 +1360,12 @@ function applyPhase(idx, snap){
   current=idx;
   const dur=applyScene(idx, now(), snap);
   document.getElementById('badge').textContent=ph.label.replace(' — ',' · ');
-  document.getElementById('desc').textContent=ph.desc;
   document.querySelectorAll('.step-dot').forEach((d,i)=>{
     d.classList.toggle('active', i===idx);
     d.classList.toggle('done',   i<idx);
   });
   document.getElementById('prevBtn').style.opacity = idx===0 ? '0.3':'1';
   document.getElementById('nextBtn').style.opacity = idx===PH.length-1 ? '0.3':'1';
-  speak(idx);
   return dur;
 }
 
@@ -1339,8 +1382,8 @@ function changePhase(dir){
 // Auto: one flowing game — each pass straight off the first touch, runs carry on (setup holds 2.5 s)
 function scheduleNext(wait){
   timer=setTimeout(function go(){
-    if(voWait()){ timer=setTimeout(go, 150); return; }   // voiceover: let the line finish
     if(current<PH.length-1){ current++; scheduleNext(applyPhase(current)); }
+    else if(!TK.done){ current=0; applyPhase(0, true); scheduleNext(0); }          // the talk is still going: play it again
     else stopAuto();
   }, (wait>0 ? wait : 2.5)*1000);
 }
@@ -1349,6 +1392,7 @@ function toggleAuto(){
   isAuto=true;
   document.getElementById('playBtn').textContent='⏸ Pause';
   if(current===PH.length-1){ current=0; applyPhase(0, true); }
+  startTalk(TK.done ? 0 : TK.i);
   scheduleNext(0);
 }
 function stopAuto(){
@@ -1359,12 +1403,12 @@ function stopAuto(){
 let last=now();
 function frame(){
   const t=now(), dt=clamp(t-last, 1/240, .05); last=t;
-  updateScene(t, dt); renderScene();
+  updateScene(t, dt); renderScene(); talkTick();
   requestAnimationFrame(frame);
 }
 
 PH.forEach(()=>{ const d=document.createElement('div'); d.className='step-dot'; document.getElementById('stepDots').appendChild(d); });
-applyPhase(0, true);
+applyPhase(0, true); showTalk();
 requestAnimationFrame(frame);
 </script>
 </body>
