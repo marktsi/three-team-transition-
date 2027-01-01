@@ -1143,9 +1143,6 @@ function peopleItems(items, shadows){
   placeShadow(shadows[figs.length], b[0]+.04, b[2]+.04, .13, 0);
   const o=dotItem(b, .13, '#1b1b1b', .002), w=dotItem(b, .115, '#f4f4f4');
   if(o) items.push(o); if(w) items.push(w);
-  // dark patch turning as it rolls
-  const pt=[b[0]+u[0]*.07*Math.sin(r), b[1]+.07*Math.cos(r), b[2]+u[1]*.07*Math.sin(r)];
-  if(toCam(cam,pt)[2] < toCam(cam,b)[2]){ const pi=dotItem(pt, .035, '#3a3a3a', -.003); if(pi) items.push(pi); }
 }
 
 /*@@ENGINE-END*/
